@@ -1,0 +1,124 @@
+import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
+import {URL_SUPABASE,CLAVE_PUBLICA} from './config.js';
+const app=document.querySelector('#app'),msg=document.querySelector('#mensaje');
+const db=createClient(URL_SUPABASE,CLAVE_PUBLICA); const q=new URLSearchParams(location.search);const days=['','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const el=(tag,txt,parent=app)=>{let e=document.createElement(tag);if(txt!=null)e.textContent=txt;parent.append(e);return e};
+const button=(txt,fn,p=app)=>{let b=el('button',txt,p);b.type='button';b.onclick=()=>run(fn);return b};
+async function run(fn){msg.textContent='';try{await fn()}catch(e){msg.textContent=e.message||String(e)}}
+async function get(p){let {data,error}=await p;if(error)throw error;return data}
+function cards(rows,parent,personal=false){let grid=el('div',null,parent);grid.className='cards';if(!rows.length)el('p','No hay horarios para mostrar.',grid);for(let r of rows){let a=el('article',null,grid);el('h3',days[r.dia]+' · '+r.inicio.slice(0,5)+' – '+r.fin.slice(0,5),a);el('p',r.punto,a);if(personal){el('p','Carrito: '+r.carrito,a);el('p','Recojo: '+r.recojo+' · '+r.direccion,a);el('p','Compañeros: '+(r.companeros||'—'),a)}else el('p',r.cupos+' cupos disponibles',a)}}
+async function consulta(){
+  app.replaceChildren();
+  const loadCards=async(section,title,request,personal=false)=>{
+    try{
+      const rows=await get(request);
+      section.replaceChildren();
+      el('h2',title,section);
+      cards(rows,section,personal);
+    }catch(error){
+      section.replaceChildren();
+      el('h2',title,section);
+      el('p','No se pudieron cargar los horarios: '+(error.message||String(error)),section);
+      throw error;
+    }
+  };
+  if(q.has('clave')){
+    let section=el('section');
+    el('h2','Mis horarios',section);
+    el('p','Cargando horarios...',section);
+    run(()=>loadCards(section,'Mis horarios',db.rpc('consulta_personal',{clave:q.get('clave')}),true));
+  }
+  let personal=el('section');
+  el('h2','Consultar horario de participante',personal);
+  el('p','Escribe al menos las primeras dos letras del nombre.',personal);
+  let personalForm=el('form',null,personal);
+  let personalLabel=el('label','Buscar participante',personalForm);
+  let personalName=el('input',null,personalLabel);
+  personalName.required=true;
+  personalName.minLength=2;
+  personalName.autocomplete='name';
+  personalName.placeholder='Escribe el inicio del nombre';
+  let personalButton=el('button','Buscar horario',personalForm);
+  personalButton.type='submit';
+  let personalResults=el('div',null,personal);
+  personalForm.onsubmit=e=>{
+    e.preventDefault();
+    const name=personalName.value.trim();
+    if(name.length<2){
+      personalResults.replaceChildren();
+      el('p','Escribe al menos dos letras para buscar.',personalResults);
+      return;
+    }
+    run(async()=>{
+      const rows=await get(db.rpc('consulta_por_nombre',{p_nombre:name}));
+      personalResults.replaceChildren();
+      if(!rows.length){
+        el('p','No se encontraron participantes activos que comiencen con «'+name+'».',personalResults);
+        return;
+      }
+      let grid=el('div',null,personalResults);
+      grid.className='cards';
+      for(const row of rows){
+        let card=el('article',null,grid);
+        el('h3',row.nombre,card);
+        if(row.dia==null){
+          el('p','No tiene horarios asignados.',card);
+        }else{
+          el('p',days[row.dia]+' · '+row.inicio.slice(0,5)+' – '+row.fin.slice(0,5),card);
+          el('p',row.punto,card);
+        }
+      }
+    });
+  };
+  let search=el('section');
+  el('h2','Buscar disponibilidad',search);
+  el('p','Consulta el día y la hora exacta de inicio del turno.',search);
+  let searchForm=el('form',null,search);
+  let dayLabel=el('label','Día',searchForm);
+  let daySelect=el('select',null,dayLabel);
+  for(let i=1;i<days.length;i++){
+    let option=el('option',days[i],daySelect);
+    option.value=i;
+  }
+  let timeLabel=el('label','Hora de inicio',searchForm);
+  let timeInput=el('input',null,timeLabel);
+  timeInput.type='time';
+  timeInput.required=true;
+  let searchButton=el('button','Buscar disponibilidad',searchForm);
+  searchButton.type='submit';
+  let searchResults=el('div',null,search);
+  searchForm.onsubmit=e=>{
+    e.preventDefault();
+    run(async()=>{
+      const rows=await get(db.rpc('consulta_horario',{
+        p_dia:Number(daySelect.value),
+        p_inicio:timeInput.value
+      }));
+      searchResults.replaceChildren();
+      if(rows[0].estado==='Sin turno'){
+        el('p','No hay turno programado para ese día y hora.',searchResults);
+      }else{
+        for(const row of rows){
+          let result=el('article',null,searchResults);
+          el('h3',days[row.dia]+' · '+row.inicio.slice(0,5)+' – '+row.fin.slice(0,5),result);
+          el('p','Punto: '+row.punto,result);
+          el('p',row.estado==='Disponible'?row.cupos+' cupos disponibles':'No disponible: turno completo',result);
+        }
+      }
+    });
+  };
+  let available=el('section');
+  el('h2','Horarios disponibles',available);
+  el('p','Cargando horarios...',available);
+  run(()=>loadCards(available,'Horarios disponibles',db.rpc('consulta_disponibles')));
+  el('p','Para participar, comunícate con el encargado. Los horarios se repiten cada semana.');
+  button('Imprimir',()=>window.print());
+}
+let data={},current='turnos';
+const schemas={participantes:[['nombre','Nombre'],['activo','Activo','bool']],recojos:[['nombre','Nombre'],['direccion','Dirección']],puntos:[['nombre','Nombre'],['direccion','Dirección'],['activo','Activo','bool']],carritos:[['nombre','Código'],['recojo','Punto de recojo','recojos'],['activo','Activo','bool']],restricciones:[['tipo','Actividad','tipo'],['dia','Día','dia'],['inicio','Inicio','time'],['fin','Fin','time']],turnos:[['dia','Día','dia'],['inicio','Inicio','time'],['fin','Fin','time'],['punto','Punto','puntos'],['carrito','Carrito','carritos'],['personas','Participantes (0, 2 o 3)','multi'],['cupo','Capacidad','cupo']]};
+const labels={participantes:'Participantes',recojos:'Puntos de recojo',puntos:'Puntos de predicación',carritos:'Carritos',restricciones:'Restricciones',turnos:'Programa maestro'};
+async function admin(){app.replaceChildren();let session=(await db.auth.getSession()).data.session;if(!session){let f=el('form');el('h2','Acceso del encargado',f);let email=el('input',null,f);email.type='email';email.placeholder='Correo';email.required=true;let pass=el('input',null,f);pass.type='password';pass.placeholder='Contraseña';pass.required=true;let b=el('button','Ingresar',f);b.type='submit';f.onsubmit=e=>{e.preventDefault();run(async()=>{await get(db.auth.signInWithPassword({email:email.value,password:pass.value}));await admin()})};return}if(!await get(db.rpc('es_encargado'))){el('p','Cuenta sin permisos.');button('Salir',async()=>{await db.auth.signOut();await admin()});return}for(let t of Object.keys(schemas))data[t]=await get(db.from(t).select('*').order('id'));let nav=el('section');for(let t of Object.keys(schemas))button(labels[t],()=>{current=t;render()},nav);button('Cerrar sesión',async()=>{await db.auth.signOut();await admin()},nav);el('div',null).id='panel';render()}
+function render(){let p=document.querySelector('#panel');p.replaceChildren();el('h2',labels[current],p);button('Nuevo',()=>editor({},p),p);if(current==='turnos'){button('Imprimir',()=>window.print(),p);button('Exportar CSV',()=>{let rows=data.turnos.map(r=>schemas.turnos.map(([k])=>display(k,r[k])));let csv=[schemas.turnos.map(x=>x[1]),...rows].map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(';')).join('\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));a.download='programa.csv';a.click();URL.revokeObjectURL(a.href)},p)}let wrap=el('div',null,p);wrap.className='scroll';let table=el('table',null,wrap),head=el('tr',null,table);for(let [,label] of schemas[current])el('th',label,head);el('th','Acciones',head);for(let r of [...data[current]].sort((a,b)=>(a.dia||0)-(b.dia||0)||String(a.inicio||'').localeCompare(b.inicio||''))){let tr=el('tr',null,table);for(let [k] of schemas[current])el('td',display(k,r[k]),tr);let td=el('td',null,tr);button('Editar',()=>editor(r,p),td);button('Eliminar',async()=>{if(confirm('¿Eliminar este registro?')){await get(db.from(current).delete().eq('id',r.id));await admin()}},td);if(current==='participantes'){button('Copiar enlace',async()=>{let u=new URL(location.href);u.search='';u.searchParams.set('clave',r.token);await navigator.clipboard.writeText(u.href);msg.textContent='Enlace copiado.'},td);button('Revocar enlace',async()=>{if(confirm('¿Invalidar enlace anterior?')){await get(db.from(current).update({token:crypto.randomUUID()}).eq('id',r.id));await admin()}},td)}}}
+function display(k,v){if(k==='dia')return days[v];if(k==='personas')return v.map(id=>data.participantes.find(x=>x.id===id)?.nombre||id).join(', ');let map={punto:'puntos',carrito:'carritos',recojo:'recojos'};if(map[k])return data[map[k]].find(x=>x.id===v)?.nombre||v;if(typeof v==='boolean')return v?'Sí':'No';return v??''}
+function editor(row,p){p.querySelector('form')?.remove();let f=el('form',null,p);p.prepend(f);el('h3',row.id?'Editar':'Nuevo registro',f);let fields={};for(let [k,label,type] of schemas[current]){let l=el('label',label,f),e;if(['dia','tipo','cupo','multi','puntos','carritos','recojos'].includes(type)){e=el('select',null,l);let opts=type==='dia'?days.slice(1).map((n,i)=>[i+1,n]):type==='tipo'?['Reunión','Casa en casa','Otra actividad'].map(x=>[x,x]):type==='cupo'?[[2,'2'],[3,'3']]:data[type==='multi'?'participantes':type].map(x=>[x.id,x.nombre]);if(type==='multi')e.multiple=true;for(let [v,n] of opts){let o=el('option',n,e);o.value=v;o.selected=type==='multi'?(row[k]||[]).includes(v):String(row[k]??(type==='cupo'?3:''))===String(v)}}else{e=el('input',null,l);e.type=type==='bool'?'checkbox':type||'text';if(type==='bool')e.checked=row[k]??true;else{e.value=row[k]??'';e.required=k!=='direccion'}}fields[k]=[e,type]}let b=el('button','Guardar',f);b.type='submit';button('Cancelar',()=>f.remove(),f);f.onsubmit=ev=>{ev.preventDefault();run(async()=>{let obj={};for(let [k,[e,t]] of Object.entries(fields))obj[k]=t==='bool'?e.checked:t==='multi'?[...e.selectedOptions].map(o=>Number(o.value)):['dia','cupo','puntos','carritos','recojos'].includes(t)?Number(e.value):e.value;await get(row.id?db.from(current).update(obj).eq('id',row.id):db.from(current).insert(obj));await admin()})};f.scrollIntoView({behavior:'smooth'})}
+run(async()=>{if(URL_SUPABASE.includes('TU-PROYECTO')){el('h2','Configuración pendiente');el('p','Edita config.js con la URL y clave pública de Supabase. Consulta el manual incluido.');return}await(q.has('admin')?admin():consulta())});
