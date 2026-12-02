@@ -30,14 +30,14 @@ async function consulta(){
   }
   let personal=el('section');
   el('h2','Consultar horario de participante',personal);
-  el('p','Escribe al menos las primeras dos letras del nombre.',personal);
+  el('p','Escribe al menos dos letras del nombre. Puedes escribir cualquier parte; no importan las mayúsculas, minúsculas ni las tildes.',personal);
   let personalForm=el('form',null,personal);
   let personalLabel=el('label','Buscar participante',personalForm);
   let personalName=el('input',null,personalLabel);
   personalName.required=true;
   personalName.minLength=2;
   personalName.autocomplete='name';
-  personalName.placeholder='Escribe el inicio del nombre';
+  personalName.placeholder='Escribe parte del nombre';
   let personalButton=el('button','Buscar horario',personalForm);
   personalButton.type='submit';
   let personalResults=el('div',null,personal);
@@ -53,7 +53,7 @@ async function consulta(){
       const rows=await get(db.rpc('consulta_por_nombre',{p_nombre:name}));
       personalResults.replaceChildren();
       if(!rows.length){
-        el('p','No se encontraron participantes activos que comiencen con «'+name+'».',personalResults);
+        el('p','No se encontraron participantes activos parecidos a «'+name+'».',personalResults);
         return;
       }
       let grid=el('div',null,personalResults);
