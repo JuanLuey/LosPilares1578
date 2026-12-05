@@ -6,6 +6,14 @@ const el=(tag,txt,parent=app)=>{let e=document.createElement(tag);if(txt!=null)e
 const button=(txt,fn,p=app)=>{let b=el('button',txt,p);b.type='button';b.onclick=()=>run(fn);return b};
 async function run(fn){msg.textContent='';msg.className='';try{await fn()}catch(e){msg.textContent=e.message||String(e)}}
 async function get(p){let {data,error}=await p;if(error)throw error;return data}
+function consultationTimes(){
+  const values=[];
+  for(let minutes=6*60;minutes<=20*60;minutes+=30)values.push(String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'));
+  return values;
+}
+function activitiesAtTime(rows,dia,hora){
+  return rows.filter(row=>Number(row.dia)===Number(dia)&&String(row.inicio).slice(0,5)<=hora&&hora<String(row.fin).slice(0,5));
+}
 function cards(rows,parent,personal=false){let grid=el('div',null,parent);grid.className='cards';if(!rows.length)el('p','No hay horarios para mostrar.',grid);for(let r of rows){let a=el('article',null,grid);el('h3',days[r.dia]+' · '+r.inicio.slice(0,5)+' – '+r.fin.slice(0,5),a);el('p',r.punto,a);if(personal){el('p','Carrito: '+r.carrito,a);el('p','Recojo: '+r.recojo+' · '+r.direccion,a);el('p','Compañeros: '+(r.companeros||'—'),a)}else el('p','Horario y lugar disponibles',a)}}
 async function consulta(){
   app.replaceChildren();
@@ -88,9 +96,16 @@ async function consulta(){
     option.value=i;
   }
   let timeLabel=el('label','Hora a consultar',searchForm);
-  let timeInput=el('input',null,timeLabel);
-  timeInput.type='time';
-  timeInput.required=true;
+  let timeSelect=el('select',null,timeLabel);
+  timeSelect.required=true;
+  let timePlaceholder=el('option','Selecciona una hora',timeSelect);
+  timePlaceholder.value='';
+  timePlaceholder.disabled=true;
+  timePlaceholder.selected=true;
+  for(const time of consultationTimes()){
+    let option=el('option',time,timeSelect);
+    option.value=time;
+  }
   let searchButton=el('button','Buscar disponibilidad',searchForm);
   searchButton.type='submit';
   let searchResults=el('div',null,search);
@@ -103,12 +118,24 @@ async function consulta(){
   searchForm.onsubmit=e=>{
     e.preventDefault();
     run(async()=>{
-      const params={p_dia:Number(daySelect.value),p_inicio:timeInput.value};
-      const [rows,places]=await Promise.all([
+      const params={p_dia:Number(daySelect.value),p_inicio:timeSelect.value};
+      const [rows,places,configuredActivities]=await Promise.all([
         get(db.rpc('consulta_horario',params)),
-        get(db.rpc('consulta_puntos_disponibles',params))
+        get(db.rpc('consulta_puntos_disponibles',params)),
+        get(db.rpc('consulta_actividades'))
       ]);
       searchResults.replaceChildren();
+      const matchingActivities=activitiesAtTime(configuredActivities,params.p_dia,params.p_inicio);
+      if(matchingActivities.length){
+        let notice=el('div',null,searchResults);
+        notice.className='warning';
+        notice.setAttribute('role','status');
+        el('strong','Aviso informativo',notice);
+        for(const activity of matchingActivities){
+          const activityName=activity.tipo==='Casa en casa'?'Predicación de casa en casa':activity.tipo;
+          el('p','La hora '+params.p_inicio+' está dentro de '+activityName+' ('+activity.inicio.slice(0,5)+' – '+activity.fin.slice(0,5)+').',notice);
+        }
+      }
       el('h3','Horarios a esa hora',searchResults);
       if(!rows.length||rows[0].estado==='Sin turno'){
         el('p','No hay un turno programado que coincida con ese día y hora.',searchResults);
