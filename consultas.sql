@@ -3,6 +3,31 @@ create schema if not exists extensions;
 create extension if not exists unaccent with schema extensions;
 create extension if not exists pg_trgm with schema extensions;
 
+-- Evita nombres repetidos aunque cambien las tildes, mayúsculas o espacios.
+create or replace function public.validar_nombre_participante()
+returns trigger language plpgsql security definer set search_path=public,extensions as $$
+declare nombre_normalizado text;
+begin
+  new.nombre:=regexp_replace(btrim(new.nombre),'\s+',' ','g');
+  if new.nombre='' then
+    raise exception 'El nombre del participante no puede estar vacío';
+  end if;
+  nombre_normalizado:=btrim(regexp_replace(unaccent(lower(new.nombre)),'[^[:alnum:]]+',' ','g'));
+  if exists(
+    select 1
+    from participantes p
+    where p.id<>coalesce(new.id,-1)
+      and btrim(regexp_replace(unaccent(lower(p.nombre)),'[^[:alnum:]]+',' ','g'))=nombre_normalizado
+  ) then
+    raise exception 'Ya existe un participante con el mismo nombre';
+  end if;
+  return new;
+end $$;
+drop trigger if exists validar_nombre_participante on public.participantes;
+create trigger validar_nombre_participante
+before insert or update of nombre on public.participantes
+for each row execute function public.validar_nombre_participante();
+
 -- Las actividades de congregación generan avisos en la interfaz, pero no bloquean el programa.
 create or replace function public.validar_programa()
 returns trigger language plpgsql set search_path=public as $$ begin

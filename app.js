@@ -167,6 +167,36 @@ const labels={participantes:'Participantes',recojos:'Puntos de recojo',puntos:'P
 async function admin(){app.replaceChildren();let session=(await db.auth.getSession()).data.session;if(!session){let f=el('form');el('h2','Acceso del encargado',f);let email=el('input',null,f);email.type='email';email.placeholder='Correo';email.required=true;let pass=el('input',null,f);pass.type='password';pass.placeholder='Contraseña';pass.required=true;let b=el('button','Ingresar',f);b.type='submit';f.onsubmit=e=>{e.preventDefault();run(async()=>{await get(db.auth.signInWithPassword({email:email.value,password:pass.value}));await admin()})};return}if(!await get(db.rpc('es_encargado'))){el('p','Cuenta sin permisos.');button('Salir',async()=>{await db.auth.signOut();await admin()});return}for(let t of Object.keys(schemas))data[t]=await get(db.from(t).select('*').order('id'));let nav=el('section');for(let t of Object.keys(schemas))button(labels[t],()=>{current=t;render()},nav);button('Cerrar sesión',async()=>{await db.auth.signOut();await admin()},nav);el('div',null).id='panel';render()}
 function render(){let p=document.querySelector('#panel');p.replaceChildren();el('h2',labels[current],p);button('Nuevo',()=>editor({},p),p);if(current==='turnos'){button('Imprimir',()=>window.print(),p);button('Exportar CSV',()=>{let rows=data.turnos.map(r=>schemas.turnos.map(([k])=>display(k,r[k])));let csv=[schemas.turnos.map(x=>x[1]),...rows].map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(';')).join('\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));a.download='programa.csv';a.click();URL.revokeObjectURL(a.href)},p)}let wrap=el('div',null,p);wrap.className='scroll';let table=el('table',null,wrap),head=el('tr',null,table);for(let [,label] of schemas[current])el('th',label,head);el('th','Acciones',head);for(let r of [...data[current]].sort((a,b)=>(a.dia||0)-(b.dia||0)||String(a.inicio||'').localeCompare(b.inicio||''))){let tr=el('tr',null,table);for(let [k] of schemas[current])el('td',display(k,r[k]),tr);let td=el('td',null,tr);button('Editar',()=>editor(r,p),td);button('Eliminar',async()=>{if(confirm('¿Eliminar este registro?')){await get(db.from(current).delete().eq('id',r.id));await admin()}},td);if(current==='participantes'){button('Copiar enlace',async()=>{let u=new URL(location.href);u.search='';u.searchParams.set('clave',r.token);await navigator.clipboard.writeText(u.href);msg.textContent='Enlace copiado.'},td);button('Revocar enlace',async()=>{if(confirm('¿Invalidar enlace anterior?')){await get(db.from(current).update({token:crypto.randomUUID()}).eq('id',r.id));await admin()}},td)}}}
 function display(k,v){if(k==='dia')return days[v];if(k==='personas')return v.map(id=>data.participantes.find(x=>x.id===id)?.nombre||id).join(', ');let map={punto:'puntos',carrito:'carritos',recojo:'recojos'};if(map[k])return data[map[k]].find(x=>x.id===v)?.nombre||v;if(typeof v==='boolean')return v?'Sí':'No';return v??''}
+function normalizeName(value){
+  return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+}
+function editDistance(a,b){
+  let previous=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){
+    let currentRow=[i];
+    for(let j=1;j<=b.length;j++)currentRow[j]=Math.min(currentRow[j-1]+1,previous[j]+1,previous[j-1]+(a[i-1]===b[j-1]?0:1));
+    previous=currentRow;
+  }
+  return previous[b.length];
+}
+function nameSimilarity(a,b){
+  const variants=value=>[value,value.split(' ').sort().join(' ')];
+  let best=0;
+  for(const left of variants(a))for(const right of variants(b))best=Math.max(best,1-editDistance(left,right)/Math.max(left.length,right.length,1));
+  return best;
+}
+function participantNameMatches(name,currentId){
+  const normalized=normalizeName(name);
+  if(current!=='participantes'||normalized.length<3)return {exact:null,similar:[]};
+  const matches=data.participantes
+    .filter(p=>p.id!==currentId)
+    .map(p=>({participant:p,normalized:normalizeName(p.nombre)}))
+    .map(item=>({...item,score:nameSimilarity(normalized,item.normalized)}));
+  return {
+    exact:matches.find(item=>item.normalized===normalized)?.participant||null,
+    similar:matches.filter(item=>item.normalized!==normalized&&item.score>=0.76).sort((a,b)=>b.score-a.score).slice(0,3).map(item=>item.participant)
+  };
+}
 function restrictionWarnings(turno){
   if(current!=='turnos'||!turno.dia||!turno.inicio||!turno.fin)return [];
   const inicio=String(turno.inicio).slice(0,5),fin=String(turno.fin).slice(0,5);
@@ -179,6 +209,7 @@ function editor(row,p){
   let f=el('form',null,p);
   p.prepend(f);
   el('h3',row.id?'Editar':'Nuevo registro',f);
+  if(current==='participantes')el('p','Escribe el nombre completo. El sistema comparará tildes, mayúsculas y posibles errores antes de guardar.',f);
   let fields={};
   for(let [k,label,type] of schemas[current]){
     let l=el('label',label,f),e;
@@ -206,28 +237,39 @@ function editor(row,p){
   };
   let warning=el('p',null,f);
   warning.className='warning';
-  const updateWarning=()=>{
-    const warnings=restrictionWarnings(formValue());
-    warning.textContent=warnings.length?'Aviso: este turno coincide con '+warnings.join(', ')+'. Puedes guardarlo de todas maneras.':'';
-    warning.hidden=!warnings.length;
-    return warnings;
-  };
-  for(const [e] of Object.values(fields)){
-    e.addEventListener('change',updateWarning);
-    if(e.type==='time')e.addEventListener('input',updateWarning);
-  }
-  updateWarning();
   let b=el('button','Guardar',f);
   b.type='submit';
   button('Cancelar',()=>f.remove(),f);
+  const updateWarning=()=>{
+    const obj=formValue(),restrictions=restrictionWarnings(obj),nameMatches=participantNameMatches(obj.nombre,row.id);
+    let text='';
+    if(nameMatches.exact)text='«'+nameMatches.exact.nombre+'» ya está registrado. Corrige el nombre o edita el registro existente.';
+    else if(nameMatches.similar.length)text='Revisa antes de guardar: este nombre se parece a '+nameMatches.similar.map(p=>'«'+p.nombre+'»').join(', ')+'. Puedes guardarlo si se trata de otra persona.';
+    else if(restrictions.length)text='Aviso: este turno coincide con '+restrictions.join(', ')+'. Puedes guardarlo de todas maneras.';
+    warning.textContent=text;
+    warning.hidden=!text;
+    warning.className=nameMatches.exact?'warning duplicate-error':'warning';
+    b.disabled=Boolean(nameMatches.exact);
+    b.title=nameMatches.exact?'Ya existe un participante con este nombre.':'';
+    return {restrictions,nameMatches};
+  };
+  for(const [e] of Object.values(fields)){
+    e.addEventListener('change',updateWarning);
+    if(e.type==='time'||e===fields.nombre?.[0])e.addEventListener('input',updateWarning);
+  }
+  updateWarning();
   f.onsubmit=ev=>{
     ev.preventDefault();
     run(async()=>{
-      const obj=formValue(),warnings=restrictionWarnings(obj);
+      const obj=formValue(),state=updateWarning();
+      if(state.nameMatches.exact){fields.nombre[0].focus();return}
       await get(row.id?db.from(current).update(obj).eq('id',row.id):db.from(current).insert(obj));
       await admin();
-      if(warnings.length){
-        msg.textContent='Turno guardado. Aviso: coincide con '+warnings.join(', ')+'.';
+      if(state.restrictions.length){
+        msg.textContent='Turno guardado. Aviso: coincide con '+state.restrictions.join(', ')+'.';
+        msg.className='warning';
+      }else if(state.nameMatches.similar.length){
+        msg.textContent='Participante guardado. Aviso revisado: el nombre se parece a '+state.nameMatches.similar.map(p=>'«'+p.nombre+'»').join(', ')+'.';
         msg.className='warning';
       }
     });

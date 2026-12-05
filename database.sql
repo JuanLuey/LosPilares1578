@@ -1,4 +1,6 @@
 -- Ejecutar una vez en SQL Editor de Supabase
+create schema if not exists extensions;
+create extension if not exists unaccent with schema extensions;
 create table public.encargados (id uuid primary key references auth.users(id));
 create function public.es_encargado() returns boolean language sql stable security definer set search_path=public as $$ select exists(select 1 from encargados where id=auth.uid()) $$;
 create table public.participantes(id bigint generated always as identity primary key,nombre text not null,activo boolean not null default true);
@@ -7,6 +9,8 @@ create table public.puntos(id bigint generated always as identity primary key,no
 create table public.carritos(id bigint generated always as identity primary key,nombre text not null,recojo bigint not null references recojos,activo boolean not null default true);
 create table public.restricciones(id bigint generated always as identity primary key,tipo text not null,dia int not null check(dia between 1 and 7),inicio time not null,fin time not null,check(inicio<fin));
 create table public.turnos(id bigint generated always as identity primary key,dia int not null check(dia between 1 and 7),inicio time not null,fin time not null,punto bigint not null references puntos,carrito bigint not null references carritos,personas bigint[] not null default '{}',cupo int not null default 3 check(cupo in(2,3)),check(inicio<fin),check(cardinality(personas) in(0,2,3) and cardinality(personas)<=cupo));
+create function public.validar_nombre_participante() returns trigger language plpgsql security definer set search_path=public,extensions as $$ declare nombre_normalizado text; begin new.nombre:=regexp_replace(btrim(new.nombre),'\s+',' ','g'); if new.nombre='' then raise exception 'El nombre del participante no puede estar vacío'; end if; nombre_normalizado:=btrim(regexp_replace(unaccent(lower(new.nombre)),'[^[:alnum:]]+',' ','g')); if exists(select 1 from participantes p where p.id<>coalesce(new.id,-1) and btrim(regexp_replace(unaccent(lower(p.nombre)),'[^[:alnum:]]+',' ','g'))=nombre_normalizado) then raise exception 'Ya existe un participante con el mismo nombre'; end if; return new; end $$;
+create trigger validar_nombre_participante before insert or update of nombre on public.participantes for each row execute function public.validar_nombre_participante();
 create function public.validar_programa() returns trigger language plpgsql set search_path=public as $$ begin
  perform pg_advisory_xact_lock(721001);
  if exists(select 1 from turnos a join turnos b on a.id<b.id and a.dia=b.dia and a.inicio<b.fin and a.fin>b.inicio and (a.punto=b.punto or a.carrito=b.carrito or a.personas && b.personas)) then raise exception 'Cruce de punto, carrito o participante'; end if;
