@@ -3,6 +3,34 @@ create schema if not exists extensions;
 create extension if not exists unaccent with schema extensions;
 create extension if not exists pg_trgm with schema extensions;
 
+-- Las actividades de congregación generan avisos en la interfaz, pero no bloquean el programa.
+create or replace function public.validar_programa()
+returns trigger language plpgsql set search_path=public as $$ begin
+  perform pg_advisory_xact_lock(721001);
+  if exists(
+    select 1
+    from turnos a
+    join turnos b on a.id<b.id
+      and a.dia=b.dia
+      and a.inicio<b.fin
+      and a.fin>b.inicio
+      and (a.punto=b.punto or a.carrito=b.carrito or a.personas && b.personas)
+  ) then
+    raise exception 'Cruce de punto, carrito o participante';
+  end if;
+  if exists(
+    select 1
+    from turnos t
+    where cardinality(t.personas)<>(select count(distinct p) from unnest(t.personas) p)
+      or exists(select 1 from unnest(t.personas) p where not exists(select 1 from participantes x where x.id=p and x.activo))
+      or not exists(select 1 from puntos x where x.id=t.punto and x.activo)
+      or not exists(select 1 from carritos x where x.id=t.carrito and x.activo)
+  ) then
+    raise exception 'Participantes duplicados o recursos inactivos/inexistentes';
+  end if;
+  return null;
+end $$;
+
 drop function if exists public.consulta_por_nombre(text);
 create function public.consulta_por_nombre(p_nombre text)
 returns table(nombre text,dia int,inicio time,fin time,punto text,companeros text)
@@ -77,5 +105,13 @@ language sql stable security definer set search_path=public as $$
   order by t.dia,t.inicio,p.nombre
 $$;
 
-revoke all on function public.consulta_por_nombre(text),public.consulta_horario(int,time),public.consulta_puntos_disponibles(int,time),public.consulta_disponibles() from public;
-grant execute on function public.consulta_por_nombre(text),public.consulta_horario(int,time),public.consulta_puntos_disponibles(int,time),public.consulta_disponibles() to anon,authenticated;
+create or replace function public.consulta_actividades()
+returns table(tipo text,dia int,inicio time,fin time)
+language sql stable security definer set search_path=public as $$
+  select r.tipo,r.dia,r.inicio,r.fin
+  from restricciones r
+  order by r.dia,r.inicio,r.tipo
+$$;
+
+revoke all on function public.consulta_por_nombre(text),public.consulta_horario(int,time),public.consulta_puntos_disponibles(int,time),public.consulta_disponibles(),public.consulta_actividades() from public;
+grant execute on function public.consulta_por_nombre(text),public.consulta_horario(int,time),public.consulta_puntos_disponibles(int,time),public.consulta_disponibles(),public.consulta_actividades() to anon,authenticated;
