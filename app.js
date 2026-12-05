@@ -4,7 +4,25 @@ const app=document.querySelector('#app'),msg=document.querySelector('#mensaje');
 const db=createClient(URL_SUPABASE,CLAVE_PUBLICA); const q=new URLSearchParams(location.search);const days=['','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 const el=(tag,txt,parent=app)=>{let e=document.createElement(tag);if(txt!=null)e.textContent=txt;parent.append(e);return e};
 const button=(txt,fn,p=app)=>{let b=el('button',txt,p);b.type='button';b.onclick=()=>run(fn);return b};
-async function run(fn){msg.textContent='';msg.className='';try{await fn()}catch(e){msg.textContent=e.message||String(e)}}
+function readableError(error){
+  const text=error?.message||String(error);
+  if(text.includes('Cruce de punto, carrito o participante'))return 'No se pudo guardar: existe otro turno superpuesto con el mismo punto, carrito o participante.';
+  if(text.includes('Participantes duplicados o recursos inactivos/inexistentes'))return 'No se pudo guardar: revisa que los participantes no se repitan y que participantes, punto y carrito estén activos.';
+  if(text.includes('violates check constraint')&&text.includes('turnos'))return 'No se pudo guardar: selecciona 0, 2 o 3 participantes, respeta la capacidad y verifica que la hora final sea posterior a la inicial.';
+  return text;
+}
+async function run(fn,errorTarget=msg){
+  msg.textContent='';
+  msg.className='';
+  if(errorTarget!==msg){errorTarget.textContent='';errorTarget.hidden=true}
+  try{await fn()}
+  catch(error){
+    errorTarget.textContent=readableError(error);
+    errorTarget.hidden=false;
+    if(errorTarget!==msg)errorTarget.className='form-error';
+    errorTarget.scrollIntoView?.({behavior:'smooth',block:'center'});
+  }
+}
 async function get(p){let {data,error}=await p;if(error)throw error;return data}
 function consultationTimes(){
   const values=[];
@@ -231,6 +249,21 @@ function restrictionWarnings(turno){
     .filter(r=>Number(r.dia)===Number(turno.dia)&&inicio<String(r.fin).slice(0,5)&&fin>String(r.inicio).slice(0,5))
     .map(r=>r.tipo+' ('+String(r.inicio).slice(0,5)+' – '+String(r.fin).slice(0,5)+')');
 }
+function turnOverlapWarnings(turno,currentId){
+  if(current!=='turnos'||!turno.dia||!turno.inicio||!turno.fin)return [];
+  const inicio=String(turno.inicio).slice(0,5),fin=String(turno.fin).slice(0,5),personas=turno.personas||[];
+  return data.turnos
+    .filter(other=>other.id!==currentId&&Number(other.dia)===Number(turno.dia)&&inicio<String(other.fin).slice(0,5)&&fin>String(other.inicio).slice(0,5))
+    .map(other=>{
+      const coincidencias=[];
+      if(Number(other.punto)===Number(turno.punto))coincidencias.push('mismo punto');
+      if(Number(other.carrito)===Number(turno.carrito))coincidencias.push('mismo carrito');
+      const repeated=personas.filter(id=>(other.personas||[]).includes(id)).map(id=>data.participantes.find(p=>p.id===id)?.nombre||id);
+      if(repeated.length)coincidencias.push('participante '+repeated.join(', '));
+      return coincidencias.length?'turno '+String(other.inicio).slice(0,5)+' – '+String(other.fin).slice(0,5)+' ('+coincidencias.join(', ')+')':null;
+    })
+    .filter(Boolean);
+}
 function editor(row,p){
   p.querySelector('form')?.remove();
   let f=el('form',null,p);
@@ -264,21 +297,26 @@ function editor(row,p){
   };
   let warning=el('p',null,f);
   warning.className='warning';
+  let formError=el('p',null,f);
+  formError.className='form-error';
+  formError.hidden=true;
   let b=el('button','Guardar',f);
   b.type='submit';
   button('Cancelar',()=>f.remove(),f);
   const updateWarning=()=>{
-    const obj=formValue(),restrictions=restrictionWarnings(obj),nameMatches=participantNameMatches(obj.nombre,row.id);
+    formError.textContent='';
+    formError.hidden=true;
+    const obj=formValue(),restrictions=restrictionWarnings(obj),overlaps=turnOverlapWarnings(obj,row.id),nameMatches=participantNameMatches(obj.nombre,row.id);
     let text='';
     if(nameMatches.exact)text='«'+nameMatches.exact.nombre+'» ya está registrado. Corrige el nombre o edita el registro existente.';
     else if(nameMatches.similar.length)text='Revisa antes de guardar: este nombre se parece a '+nameMatches.similar.map(p=>'«'+p.nombre+'»').join(', ')+'. Puedes guardarlo si se trata de otra persona.';
-    else if(restrictions.length)text='Aviso: este turno coincide con '+restrictions.join(', ')+'. Puedes guardarlo de todas maneras.';
+    else if(restrictions.length||overlaps.length)text='Aviso informativo: este horario coincide con '+[...restrictions,...overlaps].join('; ')+'. Puedes guardarlo de todas maneras.';
     warning.textContent=text;
     warning.hidden=!text;
     warning.className=nameMatches.exact?'warning duplicate-error':'warning';
     b.disabled=Boolean(nameMatches.exact);
     b.title=nameMatches.exact?'Ya existe un participante con este nombre.':'';
-    return {restrictions,nameMatches};
+    return {restrictions,overlaps,nameMatches};
   };
   for(const [e] of Object.values(fields)){
     e.addEventListener('change',updateWarning);
@@ -292,14 +330,14 @@ function editor(row,p){
       if(state.nameMatches.exact){fields.nombre[0].focus();return}
       await get(row.id?db.from(current).update(obj).eq('id',row.id):db.from(current).insert(obj));
       await admin();
-      if(state.restrictions.length){
-        msg.textContent='Turno guardado. Aviso: coincide con '+state.restrictions.join(', ')+'.';
+      if(state.restrictions.length||state.overlaps.length){
+        msg.textContent='Turno guardado. Aviso informativo: coincide con '+[...state.restrictions,...state.overlaps].join('; ')+'.';
         msg.className='warning';
       }else if(state.nameMatches.similar.length){
         msg.textContent='Participante guardado. Aviso revisado: el nombre se parece a '+state.nameMatches.similar.map(p=>'«'+p.nombre+'»').join(', ')+'.';
         msg.className='warning';
       }
-    });
+    },formError);
   };
   f.scrollIntoView({behavior:'smooth'});
 }

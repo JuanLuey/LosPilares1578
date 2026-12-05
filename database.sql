@@ -13,7 +13,6 @@ create function public.validar_nombre_participante() returns trigger language pl
 create trigger validar_nombre_participante before insert or update of nombre on public.participantes for each row execute function public.validar_nombre_participante();
 create function public.validar_programa() returns trigger language plpgsql set search_path=public as $$ begin
  perform pg_advisory_xact_lock(721001);
- if exists(select 1 from turnos a join turnos b on a.id<b.id and a.dia=b.dia and a.inicio<b.fin and a.fin>b.inicio and (a.punto=b.punto or a.carrito=b.carrito or a.personas && b.personas)) then raise exception 'Cruce de punto, carrito o participante'; end if;
  if exists(select 1 from turnos t where cardinality(t.personas)<>(select count(distinct p) from unnest(t.personas) p) or exists(select 1 from unnest(t.personas) p where not exists(select 1 from participantes x where x.id=p and x.activo)) or not exists(select 1 from puntos x where x.id=t.punto and x.activo) or not exists(select 1 from carritos x where x.id=t.carrito and x.activo)) then raise exception 'Participantes duplicados o recursos inactivos/inexistentes'; end if;
  return null; end $$;
 do $$ declare t text; begin foreach t in array array['turnos','restricciones','participantes','puntos','carritos'] loop execute format('create trigger validar after insert or update or delete on public.%I for each statement execute function public.validar_programa()',t); end loop; end $$;

@@ -34,17 +34,6 @@ returns trigger language plpgsql set search_path=public as $$ begin
   perform pg_advisory_xact_lock(721001);
   if exists(
     select 1
-    from turnos a
-    join turnos b on a.id<b.id
-      and a.dia=b.dia
-      and a.inicio<b.fin
-      and a.fin>b.inicio
-      and (a.punto=b.punto or a.carrito=b.carrito or a.personas && b.personas)
-  ) then
-    raise exception 'Cruce de punto, carrito o participante';
-  end if;
-  if exists(
-    select 1
     from turnos t
     where cardinality(t.personas)<>(select count(distinct p) from unnest(t.personas) p)
       or exists(select 1 from unnest(t.personas) p where not exists(select 1 from participantes x where x.id=p and x.activo))
