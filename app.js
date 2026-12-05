@@ -6,7 +6,7 @@ const el=(tag,txt,parent=app)=>{let e=document.createElement(tag);if(txt!=null)e
 const button=(txt,fn,p=app)=>{let b=el('button',txt,p);b.type='button';b.onclick=()=>run(fn);return b};
 async function run(fn){msg.textContent='';try{await fn()}catch(e){msg.textContent=e.message||String(e)}}
 async function get(p){let {data,error}=await p;if(error)throw error;return data}
-function cards(rows,parent,personal=false){let grid=el('div',null,parent);grid.className='cards';if(!rows.length)el('p','No hay horarios para mostrar.',grid);for(let r of rows){let a=el('article',null,grid);el('h3',days[r.dia]+' · '+r.inicio.slice(0,5)+' – '+r.fin.slice(0,5),a);el('p',r.punto,a);if(personal){el('p','Carrito: '+r.carrito,a);el('p','Recojo: '+r.recojo+' · '+r.direccion,a);el('p','Compañeros: '+(r.companeros||'—'),a)}else el('p',r.cupos+' cupos disponibles',a)}}
+function cards(rows,parent,personal=false){let grid=el('div',null,parent);grid.className='cards';if(!rows.length)el('p','No hay horarios para mostrar.',grid);for(let r of rows){let a=el('article',null,grid);el('h3',days[r.dia]+' · '+r.inicio.slice(0,5)+' – '+r.fin.slice(0,5),a);el('p',r.punto,a);if(personal){el('p','Carrito: '+r.carrito,a);el('p','Recojo: '+r.recojo+' · '+r.direccion,a);el('p','Compañeros: '+(r.companeros||'—'),a)}else el('p','Horario y lugar disponibles',a)}}
 async function consulta(){
   app.replaceChildren();
   const loadCards=async(section,title,request,personal=false)=>{
@@ -65,14 +65,15 @@ async function consulta(){
           el('p','No tiene horarios asignados.',card);
         }else{
           el('p',days[row.dia]+' · '+row.inicio.slice(0,5)+' – '+row.fin.slice(0,5),card);
-          el('p',row.punto,card);
+          el('p','Lugar ocupado: '+row.punto,card);
+          el('p','Acompañantes: '+(row.companeros||'—'),card);
         }
       }
     });
   };
   let search=el('section');
   el('h2','Buscar disponibilidad',search);
-  el('p','Consulta el día y la hora exacta de inicio del turno.',search);
+  el('p','Consulta un día y una hora. Verás los turnos que coinciden y los lugares de predicación configurados que están libres.',search);
   let searchForm=el('form',null,search);
   let dayLabel=el('label','Día',searchForm);
   let daySelect=el('select',null,dayLabel);
@@ -80,7 +81,7 @@ async function consulta(){
     let option=el('option',days[i],daySelect);
     option.value=i;
   }
-  let timeLabel=el('label','Hora de inicio',searchForm);
+  let timeLabel=el('label','Hora a consultar',searchForm);
   let timeInput=el('input',null,timeLabel);
   timeInput.type='time';
   timeInput.required=true;
@@ -90,20 +91,32 @@ async function consulta(){
   searchForm.onsubmit=e=>{
     e.preventDefault();
     run(async()=>{
-      const rows=await get(db.rpc('consulta_horario',{
-        p_dia:Number(daySelect.value),
-        p_inicio:timeInput.value
-      }));
+      const params={p_dia:Number(daySelect.value),p_inicio:timeInput.value};
+      const [rows,places]=await Promise.all([
+        get(db.rpc('consulta_horario',params)),
+        get(db.rpc('consulta_puntos_disponibles',params))
+      ]);
       searchResults.replaceChildren();
-      if(rows[0].estado==='Sin turno'){
-        el('p','No hay turno programado para ese día y hora.',searchResults);
+      el('h3','Horarios a esa hora',searchResults);
+      if(!rows.length||rows[0].estado==='Sin turno'){
+        el('p','No hay un turno programado que coincida con ese día y hora.',searchResults);
       }else{
+        let scheduleGrid=el('div',null,searchResults);
+        scheduleGrid.className='cards';
         for(const row of rows){
-          let result=el('article',null,searchResults);
+          let result=el('article',null,scheduleGrid);
           el('h3',days[row.dia]+' · '+row.inicio.slice(0,5)+' – '+row.fin.slice(0,5),result);
           el('p','Punto: '+row.punto,result);
-          el('p',row.estado==='Disponible'?row.cupos+' cupos disponibles':'No disponible: turno completo',result);
+          el('p',row.estado==='Disponible'?'Horario y lugar disponibles':'Horario y lugar no disponibles',result);
         }
+      }
+      el('h3','Lugares de predicación libres',searchResults);
+      if(!places.length){
+        el('p','Todos los lugares activos están ocupados a esa hora.',searchResults);
+      }else{
+        let placeList=el('ul',null,searchResults);
+        placeList.className='place-list';
+        for(const place of places)el('li',place.punto,placeList);
       }
     });
   };
