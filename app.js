@@ -215,7 +215,7 @@ function editor(row,p){
     let l=el('label',label,f),e;
     if(['dia','tipo','cupo','multi','puntos','carritos','recojos'].includes(type)){
       e=el('select',null,l);
-      let opts=type==='dia'?days.slice(1).map((n,i)=>[i+1,n]):type==='tipo'?['Reunión','Casa en casa','Otra actividad'].map(x=>[x,x]):type==='cupo'?[[2,'2'],[3,'3']]:data[type==='multi'?'participantes':type].map(x=>[x.id,x.nombre]);
+      let opts=type==='dia'?days.slice(1).map((n,i)=>[i+1,n]):type==='tipo'?['Reunión','Casa en casa','Otra actividad'].map(x=>[x,x]):type==='cupo'?[[2,'2'],[3,'3']]:(type==='multi'?[...data.participantes].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es',{sensitivity:'base'})):data[type]).map(x=>[x.id,x.nombre]);
       if(type==='multi')e.multiple=true;
       for(let [v,n] of opts){
         let o=el('option',n,e);
