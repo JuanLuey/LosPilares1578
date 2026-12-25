@@ -189,13 +189,22 @@ async function consulta(){
           el('p',status,result);
         }
       }
-      el('h3','Lugares de predicación pública libres, que puede aprovechar',searchResults);
+      const freePlaces=el('div',null,searchResults);
+      freePlaces.className='free-places';
+      el('h3','Lugares de predicación pública libres, que puede aprovechar',freePlaces);
       if(!places.length){
-        el('p','Todos los lugares activos están ocupados a esa hora.',searchResults);
+        el('p','Todos los lugares activos están ocupados a esa hora.',freePlaces);
       }else{
-        let placeList=el('ul',null,searchResults);
+        freePlaces.classList.add('has-places');
+        const placeList=el('ul',null,freePlaces);
         placeList.className='place-list';
-        for(const place of places)el('li',place.punto,placeList);
+        placeList.setAttribute('role','list');
+        for(const place of places){
+          const item=el('li',null,placeList);
+          const check=el('span','✓',item);
+          check.setAttribute('aria-hidden','true');
+          el('span',place.punto,item);
+        }
       }
     });
   };
