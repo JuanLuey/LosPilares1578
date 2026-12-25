@@ -189,7 +189,7 @@ async function consulta(){
           el('p',status,result);
         }
       }
-      el('h3','Lugares de predicación libres',searchResults);
+      el('h3','Lugares de predicación pública libres, que puede aprovechar',searchResults);
       if(!places.length){
         el('p','Todos los lugares activos están ocupados a esa hora.',searchResults);
       }else{
