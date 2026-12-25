@@ -32,7 +32,7 @@ function consultationTimes(){
 function activitiesAtTime(rows,dia,hora){
   return rows.filter(row=>Number(row.dia)===Number(dia)&&String(row.inicio).slice(0,5)<=hora&&hora<String(row.fin).slice(0,5));
 }
-function cards(rows,parent,personal=false){let grid=el('div',null,parent);grid.className='cards';if(!rows.length)el('p','No hay horarios para mostrar.',grid);for(let r of rows){let a=el('article',null,grid);el('h3',days[r.dia]+' · '+r.inicio.slice(0,5)+' – '+r.fin.slice(0,5),a);el('p',r.punto,a);if(personal){el('p','Carrito: '+r.carrito,a);el('p','Recojo: '+r.recojo+' · '+r.direccion,a);el('p','Compañeros: '+(r.companeros||'—'),a)}else el('p','Horario y lugar disponibles',a)}}
+function cards(rows,parent,personal=false){let grid=el('div',null,parent);grid.className='cards';if(!rows.length)el('p','No hay horarios para mostrar.',grid);for(let r of rows){let a=el('article',null,grid);el('h3',days[r.dia]+' · '+r.inicio.slice(0,5)+' – '+r.fin.slice(0,5),a);el('p',r.punto,a);el('p','Módulo/carrito: '+r.carrito,a);if(personal){el('p','Recojo: '+r.recojo+' · '+r.direccion,a);el('p','Compañeros: '+(r.companeros||'—'),a)}else el('p','Horario y lugar disponibles',a)}}
 async function consulta(){
   app.replaceChildren();
   const loadCards=async(section,title,request,personal=false)=>{
@@ -98,6 +98,7 @@ async function consulta(){
         }else{
           el('p',days[row.dia]+' · '+row.inicio.slice(0,5)+' – '+row.fin.slice(0,5),card);
           el('p','Lugar ocupado: '+row.punto,card);
+          el('p','Módulo/carrito: '+row.carrito,card);
           el('p','Acompañantes: '+(row.companeros||'—'),card);
         }
       }
@@ -164,6 +165,7 @@ async function consulta(){
           let result=el('article',null,scheduleGrid);
           el('h3',days[row.dia]+' · '+row.inicio.slice(0,5)+' – '+row.fin.slice(0,5),result);
           el('p','Punto: '+row.punto,result);
+          el('p','Módulo/carrito: '+row.carrito,result);
           el('p',row.estado==='Disponible'?'Horario y lugar disponibles':'Horario y lugar no disponibles',result);
         }
       }

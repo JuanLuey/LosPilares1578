@@ -25,8 +25,8 @@ Comparte la URL principal para consultar disponibilidad. En Consulta, «Consulta
 - Escribir un nombre con una posible falta ortográfica: debe mostrar coincidencias parecidas y permitir guardar si es otra persona.
 - Crear dos participantes ficticios y un turno; comprobar enlace individual en ventana privada.
 - Crear turno libre y verificar consulta general.
-- Buscar un participante por nombre y comprobar que aparecen su horario, lugar y acompañantes.
-- Buscar por día y hora: probar un turno sin participantes, otro con al menos uno y una hora sin turno.
+- Buscar un participante por nombre y comprobar que aparecen su horario, lugar, módulo/carrito y acompañantes.
+- Buscar por día y hora: comprobar el módulo/carrito y probar un turno sin participantes, otro con al menos uno y una hora sin turno.
 - Comprobar que un turno con cualquier participante se muestre como no disponible, aunque conserve cupos.
 - Intentar un turno cruzado con reunión o casa en casa: debe mostrar un aviso y permitir guardarlo.
 - Intentar un turno cruzado con punto, carrito o participante: debe mostrar un aviso y permitir guardarlo.

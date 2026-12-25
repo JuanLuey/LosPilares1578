@@ -47,10 +47,10 @@ end $$;
 
 drop function if exists public.consulta_por_nombre(text);
 create function public.consulta_por_nombre(p_nombre text)
-returns table(nombre text,dia int,inicio time,fin time,punto text,companeros text)
+returns table(nombre text,dia int,inicio time,fin time,punto text,carrito text,companeros text)
 language sql stable security definer set search_path=public,extensions as $$
   select
-    u.nombre,t.dia,t.inicio,t.fin,p.nombre,
+    u.nombre,t.dia,t.inicio,t.fin,p.nombre,c.nombre,
     (
       select string_agg(x.nombre,', ' order by x.nombre)
       from participantes x
@@ -59,6 +59,7 @@ language sql stable security definer set search_path=public,extensions as $$
   from participantes u
   left join turnos t on u.id=any(t.personas)
   left join puntos p on p.id=t.punto
+  left join carritos c on c.id=t.carrito
   where u.activo
     and length(btrim(coalesce(p_nombre,'')))>=2
     and (
@@ -74,17 +75,19 @@ language sql stable security definer set search_path=public,extensions as $$
     u.nombre,t.dia,t.inicio
 $$;
 
-create or replace function public.consulta_horario(p_dia int,p_inicio time)
-returns table(estado text,dia int,inicio time,fin time,punto text,cupos int)
+drop function if exists public.consulta_horario(int,time);
+create function public.consulta_horario(p_dia int,p_inicio time)
+returns table(estado text,dia int,inicio time,fin time,punto text,carrito text,cupos int)
 language sql stable security definer set search_path=public as $$
   select
     case when cardinality(t.personas)=0 then 'Disponible' else 'Ocupado' end,
-    t.dia,t.inicio,t.fin,p.nombre,t.cupo-cardinality(t.personas)
+    t.dia,t.inicio,t.fin,p.nombre,c.nombre,t.cupo-cardinality(t.personas)
   from turnos t
   join puntos p on p.id=t.punto
+  join carritos c on c.id=t.carrito
   where t.dia=p_dia and t.inicio<=p_inicio and p_inicio<t.fin
   union all
-  select 'Sin turno',null::int,null::time,null::time,null::text,null::int
+  select 'Sin turno',null::int,null::time,null::time,null::text,null::text,null::int
   where not exists(
     select 1 from turnos t
     where t.dia=p_dia and t.inicio<=p_inicio and p_inicio<t.fin
@@ -109,12 +112,14 @@ language sql stable security definer set search_path=public as $$
   order by p.nombre
 $$;
 
-create or replace function public.consulta_disponibles()
-returns table(dia int,inicio time,fin time,punto text,cupos int)
+drop function if exists public.consulta_disponibles();
+create function public.consulta_disponibles()
+returns table(dia int,inicio time,fin time,punto text,carrito text,cupos int)
 language sql stable security definer set search_path=public as $$
-  select t.dia,t.inicio,t.fin,p.nombre,t.cupo
+  select t.dia,t.inicio,t.fin,p.nombre,c.nombre,t.cupo
   from turnos t
   join puntos p on p.id=t.punto
+  join carritos c on c.id=t.carrito
   where cardinality(t.personas)=0
   order by t.dia,t.inicio,p.nombre
 $$;
