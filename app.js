@@ -183,7 +183,10 @@ async function consulta(){
           el('h3',days[row.dia]+' · '+row.inicio.slice(0,5)+' – '+row.fin.slice(0,5),result);
           el('p','Punto: '+row.punto,result);
           showCart(row,result);
-          el('p',row.estado==='Disponible'?'Horario y lugar disponibles':'Horario y lugar no disponibles',result);
+          const status=row.estado==='Disponible'
+            ? 'Horario, lugar y módulo/carrito disponibles'
+            : 'Horario, lugar y módulo/carrito no disponibles';
+          el('p',status,result);
         }
       }
       el('h3','Lugares de predicación libres',searchResults);
